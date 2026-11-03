@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Indexer status</title>
+<style>
+:root{
+  --ink:#0a0a0b; --ink-2:#111113; --line:#232326; --line-2:#323236;
+  --text:#f4f4f2; --mute:#8d8d93; --red:#e5322d; --ok:#4cc38a;
+  --s1:4px; --s2:8px; --s3:16px; --s4:24px; --s5:40px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--ink);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+body{min-height:100vh;overflow-x:hidden}
+.wrap{max-width:1040px;margin:0 auto;padding:var(--s4) 16px var(--s5)}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s3);padding-bottom:var(--s3);border-bottom:1px solid var(--line)}
+h1{font-size:13px;letter-spacing:.18em;text-transform:uppercase;font-weight:600;color:var(--mute)}
+h1 b{color:var(--text);font-weight:700}
+.state{display:flex;align-items:center;gap:var(--s2);font:600 13px var(--mono);letter-spacing:.06em}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}
+.state.ok .dot{background:var(--ok);box-shadow:0 0 0 0 rgba(76,195,138,.5);animation:pulse 2s infinite}
+.state.bad .dot{background:var(--red);box-shadow:0 0 12px var(--red)}
+.state.bad{color:var(--red)}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(76,195,138,0)}100%{box-shadow:0 0 0 0 rgba(76,195,138,0)}}
+
+/* Signature: the chain ribbon. Each tick is a block behind head; the red tail is lag. */
+.ribbon{margin:var(--s4) 0 var(--s3);height:36px;display:flex;align-items:flex-end;gap:2px;overflow:hidden}
+.ribbon i{flex:1;min-width:2px;background:var(--line-2);height:40%;border-radius:1px;transition:height .6s,background .6s}
+.ribbon i.lag{background:var(--red)}
+.ribbon i.head{background:var(--text);height:100%}
+.ribbon-cap{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mute);margin-bottom:var(--s4)}
+
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
+@media(min-width:760px){.tiles{grid-template-columns:repeat(5,1fr)}}
+.tile{background:var(--ink-2);padding:var(--s3);min-width:0}
+.tile span{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:var(--s2)}
+.tile strong{display:block;font:600 clamp(16px,4.6vw,22px)/1.1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile.hot strong{color:var(--red)}
+.tile small{display:block;margin-top:var(--s1);font:11px var(--mono);color:var(--mute)}
+
+section{margin-top:var(--s5)}
+h2{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);font-weight:600;margin-bottom:var(--s3);display:flex;justify-content:space-between}
+.panel{background:var(--ink-2);border:1px solid var(--line);padding:var(--s3)}
+canvas{display:block;width:100%;height:120px}
+.empty{color:var(--mute);font:13px var(--mono);padding:var(--s3) 0}
+
+.tablewrap{overflow-x:auto;border:1px solid var(--line);background:var(--ink-2)}
+table{width:100%;border-collapse:collapse;font:12px var(--mono);font-variant-numeric:tabular-nums;min-width:520px}
+th{color:var(--mute);font-weight:500;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);letter-spacing:.1em;text-transform:uppercase;font-size:10px}
+td{padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+tr:last-child td{border-bottom:0}
+td.n{color:var(--red)}
+td.args{color:var(--mute)}
+footer{margin-top:var(--s5);font:11px var(--mono);color:var(--mute);display:flex;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){.state.ok .dot{animation:none}.ribbon i{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><b>Indexer</b> / Quai Cyprus-1</h1>
+    <div class="state" id="state"><span class="dot"></span><span id="stateText">connecting</span></div>
+  </header>
+
+  <div class="ribbon" id="ribbon" aria-hidden="true"></div>
+  <div class="ribbon-cap"><span>cursor</span><span id="ribbonCap">head</span></div>
+
+  <div class="tiles">
+    <div class="tile"><span>Cursor</span><strong id="t-cursor">-</strong><small id="t-cursor-s">&nbsp;</small></div>
+    <div class="tile"><span>Head</span><strong id="t-head">-</strong><small>last seen by cron</small></div>
+    <div class="tile" id="lagTile"><span>Lag, blocks</span><strong id="t-lag">-</strong><small id="t-lag-s">&nbsp;</small></div>
+    <div class="tile"><span>Last run</span><strong id="t-age">-</strong><small id="t-age-s">&nbsp;</small></div>
+    <div class="tile"><span>Runs today</span><strong id="t-runs">-</strong><small>UTC</small></div>
+  </div>
+
+  <section>
+    <h2><span>Lag history</span><span id="histCap"></span></h2>
+    <div class="panel"><canvas id="spark" role="img" aria-label="Lag in blocks over the last 50 runs"></canvas><div class="empty" id="histEmpty" hidden>No runs recorded yet.</div></div>
+  </section>
+
+  <section>
+    <h2><span>Recent events</span><span id="evCap"></span></h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Block</th><th>Event</th><th>Tx</th><th>Args</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer><span id="err"></span><span>refreshes every 15 s</span></footer>
+</div>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var fmt=function(n){return n==null?'-':Number(n).toLocaleString('en-US')};
+  var RED='#e5322d',MUTE='#8d8d93',LINE='#323236';
+
+  function age(ms){
+    if(ms==null)return '-';
+    var s=Math.round(ms/1000);
+    if(s<90)return s+'s';
+    if(s<5400)return Math.round(s/60)+'m';
+    return Math.round(s/3600)+'h';
+  }
+
+  function ribbon(lag){
+    var el=$('ribbon'),n=48,i;
+    if(!el.children.length){for(i=0;i<n;i++)el.appendChild(document.createElement('i'))}
+    // Map lag onto the ribbon: ticks at the right edge are head; red ticks are unscanned blocks.
+    var red=lag==null?0:Math.min(n-1,Math.ceil(Math.log10(lag+1)*(n/5)));
+    for(i=0;i<n;i++){
+      var c=el.children[i],fromRight=n-1-i;
+      c.className=fromRight===0?'head':(fromRight<=red?'lag':'');
+      c.style.height=fromRight===0?'100%':(fromRight<=red?(40+Math.round(50*(1-fromRight/(red+1))))+'%':'40%');
+    }
+    $('ribbonCap').textContent=lag==null?'head':(lag===0?'head - caught up':'head - '+fmt(lag)+' blocks ahead');
+  }
+
+  function spark(hist){
+    var cv=$('spark'),empty=$('histEmpty');
+    if(!hist||!hist.length){cv.style.display='none';empty.hidden=false;return}
+    cv.style.display='block';empty.hidden=true;
+    var dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+    cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+    var g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+    var vals=hist.map(function(r){return r.lag==null?0:r.lag});
+    var max=Math.max.apply(null,vals.concat([10])),pad=6;
+    var x=function(i){return hist.length===1?w/2:pad+i*(w-2*pad)/(hist.length-1)};
+    var y=function(v){return h-pad-(v/max)*(h-2*pad)};
+    g.strokeStyle=LINE;g.lineWidth=1;g.beginPath();g.moveTo(0,h-pad+.5);g.lineTo(w,h-pad+.5);g.stroke();
+    g.beginPath();vals.forEach(function(v,i){i?g.lineTo(x(i),y(v)):g.moveTo(x(i),y(v))});
+    g.lineTo(x(vals.length-1),h);g.lineTo(x(0),h);g.closePath();
+    var grad=g.createLinearGradient(0,0,0,h);grad.addColorStop(0,'rgba(229,50,45,.28)');grad.addColorStop(1,'rgba(229,50,45,0)');
+    g.fillStyle=grad;g.fill();
+    g.beginPath();vals.forEach(function(v,i){i?g.lineTo(x(i),y(v)):g.moveTo(x(i),y(v))});
+    g.strokeStyle=RED;g.lineWidth=1.75;g.lineJoin='round';g.stroke();
+    hist.forEach(function(r,i){if(!r.ok){g.fillStyle=RED;g.beginPath();g.arc(x(i),y(vals[i]),3.5,0,7);g.fill()}});
+    g.fillStyle=MUTE;g.font='10px ui-monospace,Menlo,monospace';g.fillText(fmt(max),pad,12);
+    $('histCap').textContent=hist.length+' runs';
+  }
+
+  function render(d){
+    var st=$('state');
+    st.className='state '+(d.ok?'ok':'bad');
+    $('stateText').textContent=d.ok?'HEALTHY':'STALE OR FAILING';
+    $('t-cursor').textContent=fmt(d.cursor);
+    $('t-head').textContent=fmt(d.head);
+    $('t-lag').textContent=fmt(d.lag);
+    $('lagTile').className='tile'+(d.lag>200?' hot':'');
+    $('t-lag-s').textContent=d.lag===0?'caught up':(d.last_run&&d.last_run.stop_reason==='budget'?'resuming next cron':' ');
+    var lr=d.last_run;
+    $('t-age').textContent=lr?age(d.now-lr.at):'-';
+    $('t-age-s').textContent=lr?(lr.ok?lr.duration_ms+' ms, '+fmt(lr.events)+' events':'error'):' ';
+    $('t-runs').textContent=fmt(d.runs_today);
+    $('t-cursor-s').textContent=lr&&lr.error?lr.error.slice(0,40):' ';
+    ribbon(d.lag);
+    spark(d.history);
+  }
+
+  function renderEvents(list){
+    var tb=$('events');tb.textContent='';
+    if(!list.length){var tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.className='args';td.textContent='No events indexed yet.';tr.appendChild(td);tb.appendChild(tr)}
+    list.forEach(function(e){
+      var tr=document.createElement('tr');
+      [fmt(e.block_number),e.event_name,e.tx_hash.slice(0,10)+'...'+e.tx_hash.slice(-6),JSON.stringify(e.args)].forEach(function(t,i){
+        var td=document.createElement('td');td.textContent=t;if(i===0)td.className='n';if(i===3)td.className='args';tr.appendChild(td)
+      });
+      tb.appendChild(tr);
+    });
+    $('evCap').textContent=list.length+' latest';
+  }
+
+  function load(){
+    Promise.all([
+      fetch('/health?history=1',{cache:'no-store'}).then(function(r){return r.json()}),
+      fetch('/events?limit=15',{cache:'no-store'}).then(function(r){return r.json()})
+    ]).then(function(res){
+      $('err').textContent='';render(res[0]);renderEvents(res[1].events||[]);
+    }).catch(function(e){
+      $('err').textContent='fetch failed: '+e.message;
+      $('state').className='state bad';$('stateText').textContent='UNREACHABLE';
+    });
+  }
+  load();setInterval(load,15000);
+  var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(load,200)});
+})();
+</script>
+</body>
+</html>

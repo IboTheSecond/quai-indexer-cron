@@ -1,0 +1,25 @@
+name = "quai-indexer-cron"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+[triggers]
+crons = ["*/2 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "quai-indexer"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Lets the worker import dashboard/index.html as a string.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+[vars]
+RPC_URL = "https://rpc.quai.network/cyprus1"   # comma-separate several endpoints for failover
+WINDOW_BLOCKS = "500"     # max blocks per eth_getLogs call
+CONFIRMATIONS = "2"       # blocks behind head to stay clear of reorgs
+BUDGET_MS = "25000"       # stop scanning after this long; the next cron resumes
+MAX_RETRIES = "5"
+STALE_SECS = "600"        # /health ok=false if the last run is older than this
