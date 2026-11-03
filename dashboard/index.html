@@ -55,6 +55,16 @@ tr:last-child td{border-bottom:0}
 td.n{color:var(--red)}
 td.args{color:var(--mute)}
 footer{margin-top:var(--s5);font:11px var(--mono);color:var(--mute);display:flex;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
+.pill{margin-left:var(--s2);padding:2px 8px;border:1px solid var(--line-2);border-radius:99px;font:600 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.pill[hidden]{display:none}
+.hero{padding:var(--s4) 0 0}
+.hero .hero-t{font:700 clamp(26px,7vw,40px)/1.05 var(--mono);letter-spacing:-.02em;text-transform:none;color:var(--text);display:block;margin-bottom:var(--s2)}
+.hero p{color:var(--mute);font-size:15px;line-height:1.45;max-width:56ch}
+.cta{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3)}
+.btn{display:inline-block;padding:10px 16px;border:1px solid var(--line-2);color:var(--text);text-decoration:none;font:600 13px var(--sans);border-radius:2px}
+.btn.primary{background:var(--red);border-color:var(--red)}
+.btn:focus-visible,footer a:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+footer a{color:var(--text)}
 @media(prefers-reduced-motion:reduce){.state.ok .dot{animation:none}.ribbon i{transition:none}}
 </style>
 </head>
@@ -62,8 +72,17 @@ footer{margin-top:var(--s5);font:11px var(--mono);color:var(--mute);display:flex
 <div class="wrap">
   <header>
     <h1><b>Indexer</b> / Quai Cyprus-1</h1>
-    <div class="state" id="state"><span class="dot"></span><span id="stateText">connecting</span></div>
+    <div class="state" id="state"><span class="dot"></span><span id="stateText">connecting</span><span class="pill" id="demoPill" hidden>demo data</span></div>
   </header>
+
+  <div class="hero">
+    <h2 class="hero-t">quai-indexer-cron</h2>
+    <p>Index Quai Network events into D1 on a cron, with heartbeats and a status page</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/IboTheSecond/quai-indexer-cron" rel="noopener">View on GitHub</a>
+      <a class="btn" href="https://github.com/IboTheSecond/quai-indexer-cron#5-minute-deploy" rel="noopener">5-minute deploy</a>
+    </div>
+  </div>
 
   <div class="ribbon" id="ribbon" aria-hidden="true"></div>
   <div class="ribbon-cap"><span>cursor</span><span id="ribbonCap">head</span></div>
@@ -91,7 +110,7 @@ footer{margin-top:var(--s5);font:11px var(--mono);color:var(--mute);display:flex
     </div>
   </section>
 
-  <footer><span id="err"></span><span>refreshes every 15 s</span></footer>
+  <footer><span id="err"></span><span>Built by Hartii Labs, <a href="https://hartiilabs.com" rel="noopener">hartiilabs.com</a></span><span>refreshes every 15 s</span></footer>
 </div>
 
 <script>
@@ -175,16 +194,38 @@ footer{margin-top:var(--s5);font:11px var(--mono);color:var(--mute);display:flex
     $('evCap').textContent=list.length+' latest';
   }
 
-  function load(){
-    Promise.all([
-      fetch('/health?history=1',{cache:'no-store'}).then(function(r){return r.json()}),
-      fetch('/events?limit=15',{cache:'no-store'}).then(function(r){return r.json()})
-    ]).then(function(res){
-      $('err').textContent='';render(res[0]);renderEvents(res[1].events||[]);
-    }).catch(function(e){
-      $('err').textContent='fetch failed: '+e.message;
-      $('state').className='state bad';$('stateText').textContent='UNREACHABLE';
+  function jsonOrThrow(r){
+    return r.text().then(function(t){
+      if(!r.ok)throw new Error('http '+r.status);
+      return JSON.parse(t);
     });
+  }
+  function demoData(){
+    var now=Date.now(),head=12345180,hist=[],i;
+    for(i=0;i<50;i++){
+      var lag=Math.round(Math.abs(Math.sin(i/4.5))*260+40+(i===31?420:0));
+      hist.push({ts:now-(50-i)*120000,head:head-(50-i)*20,lag:lag,events:(i*7)%9,duration_ms:600+(i*37)%500,ok:i===31?0:1});
+    }
+    var names=['Transfer','Transfer','Approval','Transfer'],evs=[];
+    for(i=0;i<12;i++){
+      var h='0x'+(i+7).toString(16).padStart(2,'0')+'c4a91e27b0d35f68'.repeat(4);
+      evs.push({block_number:head-170-i*9,tx_hash:h.slice(0,66),log_index:i%3,event_name:names[i%4],args:{from:'0x00a1...e9',to:'0x00b7...42',value:String((i+1)*250)+'000000000000000000'}});
+    }
+    return {health:{ok:true,cursor:head-180,head:head,lag:180,last_run:{at:now-42000,ok:true,duration_ms:812,events:14,stop_reason:'budget'},runs_today:211,now:now,history:hist},events:evs};
+  }
+  function showDemo(on){$('demoPill').hidden=!on}
+  function renderDemo(){
+    var d=demoData();showDemo(true);$('err').textContent='';render(d.health);renderEvents(d.events);
+  }
+  var forceDemo=/[?&]demo=1\b/.test(location.search);
+  function load(){
+    if(forceDemo){renderDemo();return}
+    Promise.all([
+      fetch('/health?history=1',{cache:'no-store'}).then(jsonOrThrow),
+      fetch('/events?limit=15',{cache:'no-store'}).then(jsonOrThrow)
+    ]).then(function(res){
+      showDemo(false);$('err').textContent='';render(res[0]);renderEvents(res[1].events||[]);
+    }).catch(function(){renderDemo()});
   }
   load();setInterval(load,15000);
   var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(load,200)});
