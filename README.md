@@ -1,6 +1,10 @@
+<img src="assets/camel.svg" width="80">
+
 # quai-indexer-cron
 
-A small, dependency-free Cloudflare Worker that indexes **Quai Network** contract events into **D1** on a cron, with a heartbeat per run and a status dashboard.
+A small, dependency-free Cloudflare Worker that indexes **Quai Network** contract events into **D1** on a cron, with a heartbeat per run and a status dashboard. It works on any EVM-style RPC; tuned for Quai's log limits.
+
+Live demo: https://indexer.hartii.org
 
 - Bounded `eth_getLogs` windows, resumable cursor, idempotent upserts
 - Exponential backoff with jitter, including Quai's `too many concurrent log queries`
@@ -115,3 +119,5 @@ Create a table yourself (see the commented example in `schema.sql`) and map it i
 ## License
 
 MIT, Hartii Labs 2026. See `LICENSE`.
+
+Built by Hartii Labs. Want it built for you? https://hartiilabs.com/build

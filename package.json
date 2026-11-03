@@ -1,6 +1,6 @@
 {
   "name": "quai-indexer-cron",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cron-driven Quai Network event indexer for Cloudflare Workers + D1, with heartbeats and a status dashboard.",
   "type": "module",
   "private": false,
