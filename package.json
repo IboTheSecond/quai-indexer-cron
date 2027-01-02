@@ -11,6 +11,11 @@
     "dev": "wrangler dev --test-scheduled",
     "deploy": "wrangler deploy"
   },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.4"
+    }
+  },
   "devDependencies": {
     "wrangler": "^4.0.0"
   },
